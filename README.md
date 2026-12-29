@@ -2,8 +2,26 @@
 
 Examples of how you can use Sapling's JavaScript and Python libraries, including grammar checking and AI detection.
 
-To run the samples, register for an account at [https://sapling.ai](https://sapling.ai/user/register)
-and generate a development API key in your dashboard.
+## Preview detector results offline
+
+From the repository root, run either command to try two synthetic results.
+One shows a signal for human review. The other shows when to withhold the score.
+Both run locally without a key or dependencies.
+
+```sh
+python3 python/scripts/get_ai_detection.py
+node javascript/script/get_ai_detection.mjs
+```
+
+For a public model lookup or a paid check, follow the [Python](python/scripts/#ai-detection)
+or [Node.js](javascript/script/#ai-detection) instructions. The free API trial excludes
+AI detection. [Review pricing](https://sapling.ai/docs/api/pricing/) before using
+`--live`. Keep private keys on your server.
+
+## All examples
+
+For examples that call the API, [register](https://sapling.ai/user/register)
+and get the appropriate key from [API settings](https://sapling.ai/api_settings).
 
 | Sample | Description |
 |--------|-------------|

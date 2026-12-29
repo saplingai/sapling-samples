@@ -1,39 +1,123 @@
-import { Client } from "@saplingai/sapling-js/client";
+// Preview human review offline. Only --live sends text for a paid check.
+import { readFileSync, statSync } from 'node:fs';
 
-const apiKey = '<YOUR_API_KEY>';
-const client = new Client(apiKey);
-
-// Replace with the text you want to check. Results are more reliable on longer
-// text: at least 300 characters is recommended.
-const text = `Phone chargers are essential accessories that have become an integral part of modern life. These devices are designed to replenish the battery life of our smartphones and other electronic gadgets, enabling us to stay connected and productive throughout the day. With advancements in technology, phone chargers have evolved significantly, offering various types such as wired, wireless, fast-charging, and portable chargers.
+const sample = `Phone chargers are essential accessories that have become an integral part of modern life. These devices are designed to replenish the battery life of our smartphones and other electronic gadgets, enabling us to stay connected and productive throughout the day. With advancements in technology, phone chargers have evolved significantly, offering various types such as wired, wireless, fast-charging, and portable chargers.
 
 The convenience and versatility of phone chargers have revolutionized the way we use our devices, ensuring we can always stay powered up and connected in our fast-paced, digital world.`;
 
-client
-  .aidetect(text)
-  .then(function ({ data }) {
-    // score rates the whole text from 0 to 1, and ai_fraction is the share of
-    // the text in sentences scoring 0.5 or above.
-    console.log('Score:', data.score);
-    console.log('AI fraction:', data.ai_fraction);
-    // verdict is human, mixed or ai. It is omitted if the text couldn't be scored.
-    console.log('Verdict:', data.verdict);
-    // low_confidence is true for inputs with a higher false-positive rate, such
-    // as short text. Show those results hedged rather than as a bare score.
-    console.log('Low confidence:', data.low_confidence);
+function review(result) {
+  const summary = { action: 'human_review' };
+  if (result.verdict === 'insufficient_text') {
+    return { ...summary, reason: 'insufficient_text' };
+  }
+  if (result.language_supported === false) {
+    return { ...summary, reason: 'unsupported_language' };
+  }
+  const code = result.language?.code;
+  if (result.language_supported !== true || typeof code !== 'string' || !code.trim()) {
+    return { ...summary, reason: 'language_unknown' };
+  }
+  if (result.low_confidence === true) {
+    return { ...summary, reason: 'low_confidence' };
+  }
 
-    data.sentence_scores
-      .filter((sentence) => sentence.score >= 0.5)
-      .forEach((sentence) => {
-        console.log(`Flagged (${sentence.score.toFixed(2)}): ${sentence.sentence}`);
-      });
-  })
-  .catch(function (error) {
-    console.error(error.response ? error.response.data : error.message);
+  const { verdict, score, ai_fraction = null } = result;
+  const inRange = value => Number.isFinite(value) && value >= 0 && value <= 1;
+  if (result.low_confidence !== false || !['human', 'mixed', 'ai'].includes(verdict)
+      || !inRange(score) || (ai_fraction !== null && !inRange(ai_fraction))) {
+    return { ...summary, reason: 'incomplete_result' };
+  }
+  // Never print response text, tokens or sentences. A missing fraction stays null.
+  return { ...summary, verdict, score, ai_fraction };
+}
+
+async function main(args) {
+  if (!args.length) {
+    const example = {
+      score: 0.62, ai_fraction: 0.34, verdict: 'mixed',
+      language: { code: 'en' }, language_supported: true, low_confidence: false,
+    };
+    return { mode: 'synthetic', examples: [
+      review(example), review({ ...example, verdict: 'insufficient_text' }),
+    ] };
+  }
+
+  const catalog = args.length === 1 && args[0] === '--models';
+  const fromFile = args.length === 3 && args[0] === '--live' && args[1] === '--input';
+  const builtIn = args.length === 1 && args[0] === '--live';
+  if (!catalog && !fromFile && !builtIn) {
+    return fail('Usage: node get_ai_detection.mjs [--models | --live [--input PATH]]');
+  }
+  const key = catalog ? '' : process.env.SAPLING_API_KEY?.trim();
+  if (!catalog && (!key || key === '<YOUR_API_KEY>')) {
+    return fail('Set SAPLING_API_KEY for a paid check. Run without flags to try offline.');
+  }
+
+  const { Client } = await import('@saplingai/sapling-js/client');
+  const client = new Client(key);
+  if (typeof client.aidetectModels !== 'function') {
+    return fail('Run npm ci in javascript/script to update the client.');
+  }
+  if (catalog) {
+    const { data } = await client.aidetectModels(); // Public GET, no key or text.
+    if (!Array.isArray(data?.models) || data.models.some(m => typeof m?.version !== 'string')) {
+      return fail('Unexpected model catalog response.');
+    }
+    const pinnable = data.models.filter(m => m.pinnable === true).map(m => m.version);
+    return { default: data.default, pinnable };
+  }
+
+  let text = sample;
+  if (fromFile) {
+    try {
+      const file = statSync(args[2]);
+      if (!file.isFile() || file.size > 4 * 200_000 + 3) {
+        return fail('Provide a UTF-8 text file up to 200,000 characters.');
+      }
+      text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(args[2]));
+    } catch {
+      return fail('Could not read the input as a UTF-8 text file.');
+    }
+  }
+  const characters = [...text].length;
+  if (!text.trim() || characters > 200_000) {
+    return fail('Provide nonempty text up to 200,000 characters.');
+  }
+
+  // One document, one request. Repeating a zero-retention check can cost more.
+  const { data } = await client.aidetect(text, {
+    sent_scores: false, min_words: 50, zero_retention: true,
   });
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return fail('Unexpected API response. No result to display.');
+  }
+  return { mode: 'live', input_characters: characters, ...review(data) };
+}
 
-// To score a document or a web page instead of a string:
-//
-// import { readFileSync } from 'node:fs';
-// client.fileAidetect(readFileSync('essay.pdf'), { filename: 'essay.pdf' });
-// client.urlAidetect('https://example.com/blog/post');
+function fail(message) {
+  console.error(message);
+  process.exitCode = 1;
+}
+
+try {
+  const output = await main(process.argv.slice(2));
+  if (output) console.log(JSON.stringify(output, null, 2));
+} catch (error) {
+  // An Axios error may include the request body and key. Show only safe guidance.
+  const status = error.response?.status;
+  if (status === 402 && error.code === 'payment_required') {
+    fail('HTTP 402. The free API trial excludes AI detection. '
+      + 'Subscribe or buy credits at https://sapling.ai/api_settings#billing');
+  } else if (status === 402) {
+    fail('HTTP 402. Check your plan, credits and monthly billing limit at '
+      + 'https://sapling.ai/api_settings#billing');
+  } else if (status === 401) {
+    fail('HTTP 401. Check SAPLING_API_KEY at https://sapling.ai/api_settings');
+  } else if (status) {
+    fail(`HTTP ${status}. See https://sapling.ai/docs/rate_limits/`);
+  } else if (error.code === 'ERR_MODULE_NOT_FOUND') {
+    fail('Run npm ci in javascript/script to install the client.');
+  } else {
+    fail('Request failed. Check connectivity before retrying.');
+  }
+}

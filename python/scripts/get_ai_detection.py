@@ -10,7 +10,7 @@ The convenience and versatility of phone chargers have revolutionized the way we
 
 
 def in_range(value):
-    return type(value) in (int, float) and 0 <= value <= 1
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1
 
 
 def review(result):

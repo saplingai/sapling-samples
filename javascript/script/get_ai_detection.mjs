@@ -105,7 +105,9 @@ try {
 } catch (error) {
   // An Axios error may include the request body and key. Show only safe guidance.
   const status = error.response?.status;
-  if (status === 402 && error.code === 'payment_required') {
+  // Also accept clients that leave the API code in the response body.
+  const code = error.response?.data?.code ?? error.code;
+  if (status === 402 && code === 'payment_required') {
     fail('HTTP 402. The free API trial excludes AI detection. '
       + 'Subscribe or buy credits at https://sapling.ai/api_settings#billing');
   } else if (status === 402) {

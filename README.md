@@ -19,7 +19,9 @@ See which rows change and how many false positives and misses each cutoff produc
 For a public model lookup or a paid check, follow the [Python](python/scripts/#ai-detection)
 or [Node.js](javascript/script/#ai-detection) instructions. The free API trial excludes
 AI detection. [Review pricing](https://sapling.ai/docs/api/pricing/) before using
-`--live`. Keep private keys on your server.
+`--live`. Keep private keys on your server. If a check returns HTTP 402,
+[review detector billing](https://sapling.ai/api_settings?tool=detector&input=text&tab=billing#billing)
+before retrying.
 
 ## All examples
 

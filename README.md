@@ -13,6 +13,9 @@ python3 python/scripts/get_ai_detection.py
 node javascript/script/get_ai_detection.mjs
 ```
 
+You can also [compare two score thresholds offline](python/scripts/#compare-two-thresholds-offline).
+See which rows change and how many false positives and misses each cutoff produces.
+
 For a public model lookup or a paid check, follow the [Python](python/scripts/#ai-detection)
 or [Node.js](javascript/script/#ai-detection) instructions. The free API trial excludes
 AI detection. [Review pricing](https://sapling.ai/docs/api/pricing/) before using

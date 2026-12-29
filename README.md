@@ -29,6 +29,8 @@ before retrying.
 editorial queue in your browser. Inspect flagged passages, see when scores
 are withheld and export your own review decisions. A separate Python command
 validates your intake CSV offline. Only `--live` sends files for paid scoring.
+Already have a finished text job? [Read it into the review queue](python/document_review/#review-a-finished-bulk-text-job)
+without submitting the text again.
 
 ## All examples
 

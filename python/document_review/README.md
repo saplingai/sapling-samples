@@ -2,7 +2,8 @@
 
 An editor receives several submissions, checks each against the original and
 records a next step. This example joins those decisions to an intake CSV by
-document ID. It keeps the private API key on the server and the review page offline.
+document ID or to a [finished text job](#review-a-finished-bulk-text-job) by
+input position. It keeps the private API key on the server and the review page offline.
 
 ## Try the review queue offline
 
@@ -18,6 +19,44 @@ The built-in synthetic queue needs no account, packages or network connection.
    Restoring replaces the decisions in the tab. Keep one reviewer per copy.
 
 ![Synthetic review queue with a mixed signal, passage locations and human decision controls](screenshots/review.png)
+
+## Review a finished bulk text job
+
+If you already submitted an [asynchronous text job](https://sapling.ai/docs/api/detector/#asynchronous-bulk-ai-detection),
+use the reader before the results expire. It makes **GET requests only**.
+It never submits text, creates a report or retries failed work.
+
+From the repository root, use Python 3.9+ on your server with Requests installed
+and `SAPLING_API_KEY` set to the private key for that job. Set `BULK_ID` to the
+original job UUID. Choose a new file in a private directory.
+
+```sh
+python3 -m pip install requests
+python3 python/document_review/review_bulk.py "$BULK_ID" --output /path/to/articles.review.json
+```
+
+For a pinned run, append `--expected-version 20261210`, substituting your model
+version. The reader checks every successful row against the requested version
+and honors a strict job pin when reported. Without a pin, different rows can
+use different models. The page shows each reported version.
+
+The command checks status once. If the job is queued or running, try again
+when processing finishes. It validates all pages and row counts before
+writing anything. A successful export can contain failed rows, even if
+all rows failed. Keep the count in the command output with the queue.
+
+1. Open the latest **review.html**, choose **Open queue** and select the JSON.
+2. Match `D0001` to the first submitted item (index 0). For up to 1,000 items,
+   each ID is the original index plus one, padded to four digits. **Failed rows**
+   keeps the gaps visible. Filtering never renumbers later items.
+3. Export decisions as usual. Downloading the same job again to a new filename
+   preserves the batch label, so those decisions can be restored. The label is
+   derived from the job UUID. The queue omits the UUID, submitted IDs, original
+   text, callback details and raw errors.
+
+Bulk text may be absent from the API response. The reader does not require it,
+calculate extraction coverage or create a file-upload ledger. The original
+job's retention and expiry rules still apply. Protect local downloads separately.
 
 ## Prepare a real intake offline
 
@@ -73,7 +112,7 @@ on the account share the rate limit. Run one worker per intake.
 Open **review.html** and choose **Open queue** to load `intake.review.json`
 from beside the CSV. Use the CSV privately to find the original for each ID.
 
-## Resume safely
+## Resume file uploads safely
 
 Keep the CSV, its row order, input files and sibling `intake.review.sqlite3`
 ledger together. The uploader rechecks the file fingerprints before sending.
@@ -97,8 +136,9 @@ exactly-once billing across machines or recover a lost API response.
 
 ## Interpret and protect the output
 
-The workbench shows the reported model, language support and number of
-normalized characters scored. Older responses can lack coverage information.
+The workbench shows the reported model and language support. For uploads it
+shows the number of normalized characters scored when available. Older file
+responses can lack coverage information.
 A scoring cap of 200,000 characters may cut the extracted text. Even without
 truncation, extraction can miss images, slides or other content.
 
@@ -108,14 +148,14 @@ truncation, extraction can miss images, slides or other content.
   end-exclusive Unicode character positions in normalized extracted text.
   They do not locate text on the original page.
 - Insufficient text, unsupported or unknown language, low confidence,
-  incomplete results and unknown or partial coverage withhold the signal.
+  incomplete results, truncation and unknown file coverage withhold the signal.
   A detector can make mistakes. Use original sources and revision history.
   Never use the output alone to determine authorship or take adverse action.
 - **Export decisions** writes only the schema, batch ID and recorded rows
   with `id`, `action`, `basis` and `recorded_at` (UTC). Join on batch and ID.
   This page does not contact authors, publish decisions or upload files.
 
-The API's [zero-retention option](https://sapling.ai/docs/api/detector/#data-retention)
+The uploader's [zero-retention option](https://sapling.ai/docs/api/detector/#data-retention)
 does not delete local files. The SQLite ledger contains file fingerprints,
 IDs and result metadata. The queue omits file paths, fingerprints, text and
 keys. Treat the CSV, ledger, queues, decision exports, browser downloads

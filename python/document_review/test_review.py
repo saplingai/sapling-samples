@@ -111,6 +111,31 @@ class WorkbenchTests(unittest.TestCase):
         p.wait_for_selector('text=Choose a valid decisions file')
         self.assertIn('Synthetic', p.inner_text('#batch'))
 
+    def test_bulk_text_keeps_absolute_positions_and_never_shows_file_coverage(self):
+        p = self.page
+        queue = queue_file()
+        first = queue['documents'][0]
+        first['evidence']['source'] = None
+        queue['documents'] = [dict(first, id=f'D{i:04d}', format='text') for i in range(1, 1001)]
+        queue['documents'][255].update(status='failed', evidence=None)
+        self.load(queue)
+        p.wait_for_selector('text=Queue opened locally.')
+        self.assertEqual(p.inner_text('#coverage'), 'Row 1')
+        self.assertNotIn('Characters scored', p.inner_text('body'))
+        p.select_option('#filter', 'issues')
+        self.assertEqual(p.inner_text('#identifier'), 'D0256')
+        self.assertIn('index 255', p.inner_text('#format'))
+        self.assertFalse(p.is_visible('#human'))
+        p.set_viewport_size({'width': 390, 'height': 900})
+        p.select_option('#filter', 'open')
+        p.select_option('#choice', 'D1000')
+        self.assertIn('index 999', p.inner_text('#format'))
+        self.assertEqual(p.inner_text('#coverage'), 'Row 1000')
+        queue['documents'].reverse()
+        self.load(queue)
+        p.wait_for_selector('text=Choose a valid .review.json')
+        self.assertEqual(p.inner_text('#identifier'), 'D1000')
+
 
 if __name__ == '__main__':
     unittest.main()

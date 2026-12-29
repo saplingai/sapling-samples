@@ -18,6 +18,7 @@ BILLING = 'https://sapling.ai/api_settings?tool=detector&input=file&tab=billing#
 FORMATS = {'pdf', 'docx', 'pptx', 'odt', 'txt', 'md', 'html', 'htm'}
 MAX_BYTES = 30_000_000
 MAX_DOCUMENTS = 500
+MODEL = re.compile('(?:ml)?[0-9]{8}')
 DENIED = {401: 'auth', 402: 'billing', 403: 'auth', 429: 'rate_limit'}
 GUIDANCE = {
     'auth': 'Check SAPLING_API_KEY and API access.',
@@ -113,8 +114,8 @@ def ranges(segments, characters):
     return {'count': len(spans), 'offsets': spans[:20]}
 
 
-def summarize(data):
-    """Whitelist response fields. Missing coverage on older servers is unknown."""
+def summarize(data, *, submitted_text=False):
+    """Only file uploads need extraction coverage. Bulk text may omit its original."""
     if not isinstance(data, dict) or not ('score' in data or 'verdict' in data):
         return 'unknown', None
     source = data.get('source')
@@ -127,11 +128,11 @@ def summarize(data):
     version = data.get('version')
     supported, low = data.get('language_supported'), data.get('low_confidence')
     evidence = {
-        'source': {'characters': count, 'truncated': truncated} if valid else None,
+        'source': {'characters': count, 'truncated': truncated} if valid and not submitted_text else None,
         'language': code if isinstance(code, str) and re.fullmatch('[a-z]{2,3}', code) else None,
         'language_supported': supported if type(supported) is bool else None,
         'low_confidence': low if type(low) is bool else None,
-        'version': version if isinstance(version, str) and re.fullmatch('(?:ml)?[0-9]{8}', version) else None,
+        'version': version if isinstance(version, str) and MODEL.fullmatch(version) else None,
         'signal': None,
     }
     verdict, score, fraction = data.get('verdict'), data.get('score'), data.get('ai_fraction')
@@ -143,16 +144,17 @@ def summarize(data):
         status = 'unsupported'
     elif low is True:
         status = 'low_confidence'
-    elif not valid:
+    elif not submitted_text and not valid:
         status = 'coverage_unknown'
-    elif (not count or not evidence['language'] or supported is not True or low is not False
+    elif ((not submitted_text and not count) or not evidence['language']
+          or supported is not True or low is not False
           or verdict not in ('human', 'mixed', 'ai') or not probability(score)
           or (fraction is not None and not probability(fraction))):
         status = 'incomplete'
     else:
         status = 'signal'
         evidence['signal'] = {'verdict': verdict, 'score': score, 'ai_fraction': fraction,
-                              'spans': ranges(data.get('segments'), count)}
+                              'spans': None if submitted_text else ranges(data.get('segments'), count)}
     return status, evidence
 
 
@@ -168,22 +170,33 @@ def interpret(response):
     return 'unknown', None
 
 
-def paid_uploader():
+def private_api():
     key = os.environ.get('SAPLING_API_KEY', '').strip()
     if (key in ('', '<YOUR_API_KEY>', 'YOUR_API_KEY') or not key.isascii()
             or not key.isprintable() or ' ' in key):
-        raise Stopped('Set SAPLING_API_KEY to your private key for paid uploads.')
+        raise Stopped('Set SAPLING_API_KEY to your private key.')
     try:
         import requests
     except ImportError:
-        raise Stopped('Install requests for paid uploads with python3 -m pip install requests.')
+        raise Stopped('Install requests with python3 -m pip install requests.')
+
+    def authorize(request):
+        # An explicit auth callable also prevents automatic .netrc authentication.
+        request.headers['Authorization'] = 'Bearer ' + key
+        return request
+
+    return requests, authorize
+
+
+def paid_uploader():
+    requests, authorize = private_api()
 
     def upload(extension, content):
         # One private request. Keep the real filename, intake ID and paths local.
         try:
             response = requests.post(
                 ENDPOINT,
-                headers={'Authorization': 'Bearer ' + key},
+                auth=authorize,
                 data={'jsonParams': json.dumps({'zero_retention': True})},
                 files={'file': ('submission.' + extension, content)},
                 timeout=(10, 120), allow_redirects=False,
@@ -210,6 +223,21 @@ def prepare(db, documents, new_batch):
             raise Stopped('The intake changed. Restore the original rows and files to resume.')
 
 
+def write_queue(destination, batch, documents, *, replace=False):
+    """Publish the complete queue at once. Only a file ledger updates its own queue."""
+    queue = {'schema': 'review-queue-v1', 'batch': batch, 'documents': documents}
+    stream = tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=destination.parent, delete=False)
+    try:
+        with stream:
+            json.dump(queue, stream, allow_nan=False)
+        if replace:
+            os.replace(stream.name, destination)
+        else:
+            os.link(stream.name, destination)
+    finally:
+        Path(stream.name).unlink(missing_ok=True)
+
+
 def snapshot(db, destination):
     """Atomically replace the public-facing queue from the durable local ledger."""
     with db:
@@ -222,14 +250,7 @@ def snapshot(db, destination):
         documents = [{'id': key, 'format': kind, 'status': status,
                       'evidence': json.loads(value) if value else None}
                      for key, kind, status, value in rows]
-        queue = {'schema': 'review-queue-v1', 'batch': batch, 'documents': documents}
-        stream = tempfile.NamedTemporaryFile('w', dir=destination.parent, delete=False)
-        try:
-            with stream:
-                json.dump(queue, stream, allow_nan=False)
-            os.replace(stream.name, destination)
-        finally:
-            Path(stream.name).unlink(missing_ok=True)
+        write_queue(destination, batch, documents, replace=True)
     return documents
 
 

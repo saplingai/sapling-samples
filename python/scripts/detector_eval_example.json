@@ -1,0 +1,14 @@
+{
+  "count": 9,
+  "results": [
+    {"index": 0, "label": false, "score": 0.23, "review_status": "eligible", "verdict": "human", "language_supported": true, "low_confidence": false},
+    {"index": 1, "label": false, "score": 0.50, "review_status": "eligible", "verdict": "mixed", "language_supported": true, "low_confidence": false},
+    {"index": 2, "label": true, "score": 0.72, "review_status": "eligible", "verdict": "ai", "language_supported": true, "low_confidence": false},
+    {"index": 4, "label": true, "score": 0.80, "review_status": "eligible", "verdict": "ai", "language_supported": true, "low_confidence": false},
+    {"index": 5, "label": null, "score": 0.61, "review_status": "eligible", "verdict": "mixed", "language_supported": true, "low_confidence": false},
+    {"index": 6, "label": false, "score": 0.91, "review_status": "insufficient_text", "verdict": "insufficient_text"},
+    {"index": 7, "label": true, "score": 0.20, "review_status": "unsupported_language", "verdict": "human", "language_supported": false},
+    {"index": 8, "label": false, "score": 0.92, "review_status": "low_confidence", "verdict": "ai", "low_confidence": true},
+    {"index": 10, "label": true, "score": 0.10, "review_status": "unknown", "verdict": null}
+  ]
+}

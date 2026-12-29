@@ -50,6 +50,45 @@ missing `ai_fraction` stays `null`. The script omits the submitted text from its
 Review the result with the original evidence. A detector cannot prove authorship.
 See the [AI Detector API reference](https://sapling.ai/docs/api/detector/).
 
+## Compare two thresholds offline
+
+From `python/scripts`, try the [synthetic report](detector_eval_example.json).
+The [comparison script](compare_detector_thresholds.py) uses only Python 3.8+
+and needs no API key or network connection.
+
+```sh
+python3 compare_detector_thresholds.py detector_eval_example.json 0.5 0.8
+```
+
+Four of eight labeled rows qualify. One more row is unlabeled. Both cutoffs
+use the same two human and two AI examples. Scores at or above a cutoff count
+as positive in this illustrative benchmark.
+
+| Cutoff | False positives among human rows | Misses among AI rows |
+|---|---|---|
+| 0.5 | 1 of 2 | 0 of 2 |
+| 0.8 | 0 of 2 | 1 of 2 |
+
+The higher cutoff removes flags at indexes 1 and 2. `changed_flags` uses the
+report's zero-based indexes, which can skip blank JSONL lines. Index 1 is
+`mixed`. It contributes to the benchmark but still needs human review.
+Never use a cutoff to decide authorship or take automatic action.
+
+To compare your own scores, replace the example filename with the saved
+output of `sapling eval-detect dataset.jsonl --json` from `sapling-py` 4.18.0.
+Generating that report requires paid access. A dry run has no scores.
+Keep the report private because it can include the dataset path, labels and
+scores. The synthetic example keeps only the fields the comparison reads.
+
+Like the CLI's `eligible_metrics`, this compares only labeled rows with
+`review_status: "eligible"`. It recomputes both flags from each score.
+`excluded_labeled` counts insufficient text, unsupported languages, low
+confidence and unknown metadata separately.
+Rates are `null` when their denominator is zero. Pick cutoffs on validation
+data and check them on held-out examples before drawing conclusions.
+
+Run `python3 test_compare_detector_thresholds.py` for the offline tests.
+
 ## Other Python examples
 
 Install the `sapling-py` package from PyPI with

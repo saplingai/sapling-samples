@@ -107,12 +107,12 @@ try {
   const status = error.response?.status;
   // Also accept clients that leave the API code in the response body.
   const code = error.response?.data?.code ?? error.code;
+  const billing = 'https://sapling.ai/api_settings?tool=detector&input=text&tab=billing#billing';
   if (status === 402 && code === 'payment_required') {
     fail('HTTP 402. The free API trial excludes AI detection. '
-      + 'Subscribe or buy credits at https://sapling.ai/api_settings#billing');
+      + `Subscribe or buy credits at ${billing}`);
   } else if (status === 402) {
-    fail('HTTP 402. Check your plan, credits and monthly billing limit at '
-      + 'https://sapling.ai/api_settings#billing');
+    fail(`HTTP 402. Check your plan, credits and monthly billing limit at ${billing}`);
   } else if (status === 401) {
     fail('HTTP 401. Check SAPLING_API_KEY at https://sapling.ai/api_settings');
   } else if (status) {

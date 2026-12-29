@@ -24,8 +24,9 @@ python3 get_ai_detection.py --models
 **Live AI detection requires paid API access, including testing.**
 The free API trial excludes it. [Review pricing](https://sapling.ai/docs/api/pricing/),
 [subscribe](https://sapling.ai/api-checkout) or
-[buy credits](https://sapling.ai/api_settings#billing), and set `SAPLING_API_KEY`
-in your server environment using your [private key](https://sapling.ai/api_settings).
+[buy credits](https://sapling.ai/api_settings?tool=detector&input=text&tab=billing#billing).
+Set `SAPLING_API_KEY` in your server environment using your
+[private key](https://sapling.ai/api_settings).
 In Bash, read it without storing it in your command history.
 
 ```bash

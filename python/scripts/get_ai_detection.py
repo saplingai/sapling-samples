@@ -86,11 +86,12 @@ def main(args):
     except SaplingError as error:
         # Some error bodies include request details. Show only safe guidance.
         if error.status_code == 402:
+            billing = 'https://sapling.ai/api_settings?tool=detector&input=text&tab=billing#billing'
             if getattr(error, 'code', None) == 'payment_required':
                 raise SystemExit('HTTP 402. The free API trial excludes AI detection. '
-                                 'Subscribe or buy credits at https://sapling.ai/api_settings#billing')
+                                 f'Subscribe or buy credits at {billing}')
             raise SystemExit('HTTP 402. Check your plan, credits and monthly billing limit at '
-                             'https://sapling.ai/api_settings#billing')
+                             + billing)
         if error.status_code == 401:
             raise SystemExit('HTTP 401. Check SAPLING_API_KEY at https://sapling.ai/api_settings')
         raise SystemExit(f'HTTP {error.status_code}. See https://sapling.ai/docs/rate_limits/')

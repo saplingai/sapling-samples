@@ -51,6 +51,10 @@ missing `ai_fraction` stays `null`. The script omits the submitted text from its
 Review the result with the original evidence. A detector cannot prove authorship.
 See the [AI Detector API reference](https://sapling.ai/docs/api/detector/).
 
+For PDFs, Word files or a folder of submissions, use the
+[document review sample](../document_review/). It includes a local review page
+and a CSV uploader that remembers completed and interrupted requests.
+
 ## Compare two thresholds offline
 
 From `python/scripts`, try the [synthetic report](detector_eval_example.json).

@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Document review · Sapling</title>
+<style>
+  :root {
+    --blue: #525f99; --dark: #313d66; --ink: #1b1e2b; --soft: #555c70;
+    --line: #e3e7f3; --surface: #f7f8fc; --edge: #b9c0e4;
+    font: 16px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--surface);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { max-width: 1180px; margin: auto; padding: 36px 28px; }
+  h1, h2, h3, p, dl, dd { margin: 0; }
+  h1 { font-size: 1.6rem; letter-spacing: -.04em; }
+  h2 { font-size: 1.25rem; }
+  h3 { font-size: 1.05rem; }
+  p, small, dt, summary { font-size: .9rem; color: var(--soft); }
+  button, select {
+    font: inherit; font-size: .9rem; padding: 9px 12px; color: var(--dark); background: white;
+    border: 1px solid var(--edge); border-radius: 6px; min-height: 42px; cursor: pointer;
+  }
+  select { display: block; color: var(--ink); width: 100%; margin-top: 5px; }
+  label, button { font-weight: 600; }
+  label { font-size: .85rem; }
+  button:hover { background: var(--surface); }
+  button.primary { color: white; border-color: var(--blue); background: var(--blue); }
+  button.primary:hover { background: var(--dark); }
+  button:disabled { opacity: .55; cursor: default; }
+  :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .row, .group, .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .row { justify-content: space-between; }
+  .badge { background: var(--surface); color: var(--dark); border: 1px solid var(--line);
+    border-radius: 4px; padding: 2px 7px; font-size: .8rem; font-weight: 600; }
+  .intro { margin: 12px 0 22px; }
+  #message { font-weight: 600; color: var(--dark); }
+  #message:not(:empty) { margin-bottom: 15px; }
+  main {
+    display: grid; grid-template-columns: minmax(265px, 28%) 1fr; background: white;
+    border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+  }
+  aside { border-right: 1px solid var(--line); }
+  .filter { padding: 18px 18px 15px; }
+  #progress { margin-top: 12px; font-size: .82rem; }
+  #documents { max-height: 640px; overflow-y: auto; padding-bottom: 4px; }
+  #documents button {
+    display: grid; grid-template-columns: 1fr auto; width: 100%; gap: 4px; text-align: left;
+    border: none; border-top: 1px solid var(--line); border-radius: 0; padding: 14px 18px;
+  }
+  #documents button:focus-visible { outline-offset: -3px; }
+  #documents button[aria-current] { background: var(--surface); box-shadow: inset 4px 0 var(--blue); }
+  #documents small { font-weight: 400; font-size: .84rem; }
+  .done { color: #1c7a48; }
+  #picker { display: none; }
+  #panel, #empty { padding: 25px 32px; min-width: 0; }
+  .code { font: 600 1em ui-monospace, monospace; letter-spacing: .015em; }
+  .section { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 20px; }
+  #status { font-size: 1.28rem; letter-spacing: -.02em; }
+  #advice, #limit, #decisionState { margin-top: 5px; }
+  dl, .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 18px 0; }
+  dl { grid-template-columns: 1.15fr 1fr 1fr; }
+  dt { font-size: .8rem; }
+  dd { font-weight: 600; font-size: .96rem; font-variant-numeric: tabular-nums; }
+  #signal { margin-top: 16px; color: var(--dark); font-size: .95rem; font-weight: 600; }
+  #track { position: relative; height: 20px; border-radius: 3px; overflow: hidden; background: var(--line); }
+  #track span { position: absolute; height: 100%; background: var(--blue); min-width: 1px; }
+  #spans { margin: 12px 0; }
+  details { margin-top: 6px; }
+  summary { color: var(--dark); cursor: pointer; }
+  #positions { font-variant-numeric: tabular-nums; }
+  footer { margin-top: 16px; }
+  @media (max-width: 830px) {
+    body { padding: 20px 14px; }
+    main { display: block; }
+    aside { border: none; border-bottom: 1px solid var(--line); }
+    .filter { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 14px; }
+    #picker { display: block; }
+    #progress { grid-column: 1 / -1; margin: 0; }
+    #documents { display: none; }
+    #panel, #empty { padding: 16px; }
+    .section { margin-top: 14px; padding-top: 14px; }
+  }
+  @media (max-width: 560px) {
+    .controls { gap: 6px; width: 100%; }
+    .controls button { flex: auto; font-size: .82rem; padding: 7px 6px; }
+    h1 { font-size: 1.32rem; }
+    .intro { margin: 10px 0 14px; }
+    .choices, dl { grid-template-columns: 1fr; }
+    dl { gap: 5px; margin: 12px 0; }
+    dl div { display: flex; gap: 5px; justify-content: space-between; align-items: baseline; }
+    dd { font-size: .86rem; }
+    select { font-size: 1rem; padding: 8px 5px; }
+    .filter { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+    .group { gap: 6px; }
+  }
+  @media (max-width: 370px) {
+    .filter { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <div class="group"><h1>Document review</h1><span class="badge" id="batch"></span></div>
+    <div class="controls">
+      <button id="open">Open queue</button>
+      <button id="restore">Restore decisions</button>
+      <button id="export" class="primary">Export decisions</button>
+      <input id="queueFile" type="file" accept=".json" hidden>
+      <input id="decisionFile" type="file" accept=".json" hidden>
+    </div>
+  </div>
+  <p class="intro">Match each ID to its original in your intake CSV. Check drafts and sources before acting. Detection can be wrong.</p>
+  <p role="status" id="message"></p>
+</header>
+<noscript>Enable JavaScript to review local files. No network connection is needed.</noscript>
+<main>
+  <aside aria-label="Document queue">
+    <div class="filter">
+      <label>Show
+        <select id="filter">
+          <option value="all">All documents</option>
+          <option value="open">Needs a decision</option>
+          <option value="held">Inconclusive</option>
+          <option value="issues">Upload issues</option>
+          <option value="done">Recorded</option>
+        </select>
+      </label>
+      <label id="picker">Document<select id="choice"></select></label>
+      <p id="progress"></p>
+    </div>
+    <div id="documents"></div>
+  </aside>
+  <p id="empty" hidden>No documents match. Choose another filter to continue.</p>
+  <article id="panel" aria-labelledby="title">
+    <div class="row">
+      <h2 class="group" tabindex="-1" id="title"><span class="code" id="identifier"></span><span class="badge" id="format"></span></h2>
+      <div class="group"><button id="previous">Previous</button><button id="next">Next</button></div>
+    </div>
+    <section class="section" aria-labelledby="status">
+      <h3 id="status"></h3>
+      <p id="advice"></p>
+      <div id="evidence">
+        <p id="signal"></p>
+        <div id="spans">
+          <div id="track" aria-hidden="true"></div>
+          <details id="offsets">
+            <summary id="count"></summary>
+            <p id="positions"></p>
+          </details>
+        </div>
+        <dl>
+          <div><dt>Characters scored</dt><dd id="coverage"></dd></div>
+          <div><dt>Language</dt><dd id="language"></dd></div>
+          <div><dt>Model version</dt><dd id="model"></dd></div>
+        </dl>
+        <p id="limit"></p>
+      </div>
+    </section>
+    <section id="human" class="section" aria-labelledby="decision">
+      <h3 id="decision">Your decision</h3>
+      <p id="decisionState"></p>
+      <div class="choices">
+        <label>Next step
+          <select id="action">
+            <option value="">Select a next step</option>
+            <option value="reviewed">Mark reviewed</option>
+            <option value="context">Request context</option>
+            <option value="second_reader">Ask a second reader</option>
+          </select>
+        </label>
+        <label>Basis
+          <select id="basis">
+            <option value="">Select a reason</option>
+            <option value="drafts">Draft history</option>
+            <option value="sources">Source comparison</option>
+            <option value="language">Language or translation</option>
+            <option value="extraction">Missing or incomplete text</option>
+            <option value="insufficient">More evidence needed</option>
+          </select>
+        </label>
+      </div>
+      <div class="group">
+        <button class="primary" id="record">Record and continue</button>
+        <button id="undo">Clear decision</button>
+      </div>
+    </section>
+  </article>
+</main>
+<footer><p id="storage" role="status">This page stays offline. Export decisions before closing the tab.</p></footer>
+<script id="data">
+'use strict';
+const results = {
+  signal: ['Signal for review', 'Compare the marked passages with drafts, quotations and source material.'],
+  low_confidence: ['Low confidence', 'Ask for more continuous prose. Short samples and lists can be unreliable.'],
+  insufficient_text: ['Insufficient text', 'Request a longer passage in the writer’s own words.'],
+  unsupported: ['Unsupported language', 'Ask a reader familiar with the original language to review the submission.'],
+  truncated: ['Partial document', 'Only a prefix was scored. Review the rest of the original separately.'],
+  coverage_unknown: ['Coverage unknown', 'This response did not establish how much extracted text was scored.'],
+  incomplete: ['Incomplete result', 'Some decision fields were missing or invalid. Check the original manually.']
+};
+const issues = {
+  pending: ['Waiting for upload', 'This file has not been sent. Resume the same CSV with --live when ready.'],
+  unknown: ['Upload unconfirmed', 'This file may have been billed. Check usage and reconcile the request. The uploader will skip it on resume.'],
+  auth: ['Access denied', 'Check the private key and account access before retrying denied requests.'],
+  billing: ['Billing required', 'Check subscription, credits and monthly limits before retrying denied requests.'],
+  rate_limit: ['Rate limit reached', 'Wait for the account limit to reset before retrying denied requests.'],
+  unreadable: ['File unreadable', 'Check for encryption, scans or damaged files. Ask for a readable copy.']
+};
+const labels = {...results, ...issues};
+const sample = {
+  version: '20261210', language: 'en', language_supported: true, low_confidence: false,
+  source: {characters: 8400, truncated: false}, signal: null
+};
+const demo = {
+  schema: 'review-queue-v1', batch: 'demo', documents: [
+    {id: 'D0001', format: 'pdf', status: 'signal', evidence: {...sample,
+      signal: {score: 0.67, verdict: 'mixed', ai_fraction: 0.26,
+        spans: {count: 3, offsets: [[740, 1410], [3270, 4310], [6930, 7404]]}}}},
+    {id: 'D0002', format: 'docx', status: 'low_confidence', evidence: {...sample,
+      low_confidence: true, source: {characters: 321, truncated: false}}},
+    {id: 'D0003', format: 'md', status: 'truncated', evidence: {...sample,
+      source: {characters: 200000, truncated: true}}},
+    {id: 'D0004', format: 'pptx', status: 'coverage_unknown', evidence: {...sample, source: null}},
+    {id: 'D0005', format: 'txt', status: 'signal', evidence: {...sample, version: 'ml20261222',
+      language: 'es', signal: {score: 0.08, verdict: 'human', ai_fraction: 0, spans: {count: 0, offsets: []}}}},
+    {id: 'D0006', format: 'odt', status: 'unknown', evidence: null},
+    {id: 'D0007', format: 'pdf', status: 'unreadable', evidence: null}
+  ]
+};
+
+// Validate both file types before replacing any current work. Refuse extra fields.
+function check(ok) {
+  if (!ok) throw new Error('Invalid review file');
+}
+function shape(value, names) {
+  check(value && typeof value === 'object' && !Array.isArray(value));
+  const keys = Object.keys(value);
+  check(keys.length === names.length && names.every(name => keys.includes(name)));
+}
+const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);
+const unit = n => Number.isFinite(n) && n >= 0 && n <= 1;
+const amount = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
+
+function validateEvidence({status, evidence}) {
+  if (Object.keys(issues).includes(status)) return check(evidence === null);
+  check(Object.keys(results).includes(status));
+  shape(evidence, ['language', 'language_supported', 'low_confidence', 'version', 'source', 'signal']);
+  const {language, language_supported, low_confidence, version, source, signal} = evidence;
+  check(language === null || matches(language, /^[a-z]{2,3}$/));
+  check(version === null || matches(version, /^(ml)?[0-9]{8}$/));
+  check([language_supported, low_confidence].every(x => x === null || typeof x === 'boolean'));
+  if (source !== null) {
+    shape(source, ['characters', 'truncated']);
+    check(amount(source.characters, 200000) && typeof source.truncated === 'boolean');
+    if (source.truncated) check(status === 'truncated');
+  }
+  if (status === 'low_confidence') check(low_confidence === true);
+  if (status === 'unsupported') check(language_supported === false);
+  if (status === 'truncated') check(!source || source.truncated);
+  if (status === 'coverage_unknown') check(!source);
+  if (status !== 'signal') return check(signal === null);
+  check(source && source.characters > 0 && language && language_supported === true && low_confidence === false);
+  shape(signal, ['verdict', 'score', 'ai_fraction', 'spans']);
+  const {verdict, score, ai_fraction, spans} = signal;
+  check(['human', 'mixed', 'ai'].includes(verdict) && unit(score));
+  check(ai_fraction === null || unit(ai_fraction));
+  if (spans === null) return;
+  shape(spans, ['count', 'offsets']);
+  check(amount(spans.count, source.characters) && Array.isArray(spans.offsets));
+  check(spans.offsets.length === Math.min(20, spans.count));
+  let last = 0;
+  for (const pair of spans.offsets) {
+    check(Array.isArray(pair) && pair.length === 2 && pair.every(n => amount(n, source.characters)));
+    check(last <= pair[0] && pair[0] < pair[1]);
+    last = pair[1];
+  }
+}
+function validateQueue(queue) {
+  shape(queue, ['schema', 'batch', 'documents']);
+  check(queue.schema === 'review-queue-v1' && (queue === demo || matches(queue.batch, /^[a-f0-9]{24}$/)));
+  check(Array.isArray(queue.documents) && queue.documents.length > 0 && queue.documents.length <= 500);
+  const ids = new Set();
+  for (const row of queue.documents) {
+    shape(row, ['id', 'format', 'status', 'evidence']);
+    check(matches(row.id, /^D[0-9]{4,10}$/) && !ids.has(row.id));
+    check(['pdf', 'docx', 'pptx', 'odt', 'md', 'txt', 'html', 'htm'].includes(row.format));
+    validateEvidence(row);
+    ids.add(row.id);
+  }
+  return queue;
+}
+function decisionsFor(queue, file) {
+  shape(file, ['schema', 'batch', 'decisions']);
+  check(file.schema === 'review-decisions-v1' && file.batch === queue.batch);
+  check(Array.isArray(file.decisions) && file.decisions.length <= queue.documents.length);
+  const recorded = new Map();
+  const eligible = queue.documents.filter(row => row.evidence).map(row => row.id);
+  for (const item of file.decisions) {
+    shape(item, ['id', 'action', 'basis', 'recorded_at']);
+    check(eligible.includes(item.id) && !recorded.has(item.id));
+    check(['reviewed', 'context', 'second_reader'].includes(item.action));
+    check(['drafts', 'sources', 'language', 'extraction', 'insufficient'].includes(item.basis));
+    check(typeof item.recorded_at === 'string' && new Date(item.recorded_at).toISOString() === item.recorded_at);
+    recorded.set(item.id, item);
+  }
+  return recorded;
+}
+</script>
+<script>
+'use strict';
+const get = id => document.getElementById(id);
+const text = (id, value) => { get(id).textContent = value; };
+const show = (id, visible) => { get(id).hidden = !visible; };
+let queue = validateQueue(demo);
+let recorded = new Map();
+let current, visible, dirty = false;
+
+function markDirty(value) {
+  dirty = value;
+  text('storage', value ? 'Decisions have changed in this tab. Export before closing or opening another queue.'
+                        : 'This page stays offline. Export decisions before closing the tab.');
+}
+
+function displayEvidence(row) {
+  const data = row.evidence;
+  const [heading, advice] = labels[row.status];
+  text('identifier', row.id);
+  text('format', row.format.toUpperCase());
+  text('status', heading);
+  text('advice', advice);
+  show('evidence', data);
+  show('human', data);
+  if (!data) return;
+  const {source, language, language_supported, low_confidence, version, signal} = data;
+  const languageNote = language_supported === true ? 'supported' :
+    language_supported === false ? 'unsupported' : 'support unknown';
+  text('language', (language || 'Unknown') + ' · ' + languageNote);
+  text('model', version || 'Unknown');
+  text('coverage', source ? source.characters.toLocaleString() + (source.truncated ? ' · prefix' : '') : 'Unknown');
+  const limitation = {
+    pdf: 'Scanned pages and images may be missing.',
+    pptx: 'Speaker notes and images are skipped.',
+    odt: 'Footnotes, comments and tracked deletions are skipped.',
+    html: 'Only visible text is extracted.', htm: 'Only visible text is extracted.'
+  }[row.format] || 'Check the original for missing content.';
+  text('limit', limitation + ' Compare the extracted length with your original.');
+  text('signal', 'Score withheld.' + (low_confidence ? ' The detector reported low confidence.' : ''));
+  show('spans', false);
+  if (!signal) return;
+  const verdicts = {mixed: 'Mixed signal', human: 'Human-like signal', ai: 'AI-like signal'};
+  text('status', verdicts[signal.verdict]);
+  const fraction = signal.ai_fraction === null ? 'Flagged share unknown' :
+    (signal.ai_fraction * 100).toLocaleString(undefined, {maximumFractionDigits: 2}) + '% in flagged sentences';
+  text('signal', 'Document score ' + signal.score + ' of 1  ·  ' + fraction);
+  const spans = signal.spans;
+  if (!spans || !spans.count) {
+    text('advice', 'Check drafts, attribution and source material independently of the score.');
+    return;
+  }
+  show('spans', true);
+  get('offsets').open = false;
+  get('track').replaceChildren();
+  for (const [start, end] of spans.offsets) {
+    const mark = document.createElement('span');
+    mark.style.left = (start / source.characters * 100) + '%';
+    mark.style.width = ((end - start) / source.characters * 100) + '%';
+    get('track').append(mark);
+  }
+  text('count', spans.count + (spans.count === 1 ? ' flagged passage' : ' flagged passages') +
+    (spans.count > 20 ? ' · first 20 shown' : '') + ' · view offsets');
+  text('positions', spans.offsets.map(pair => pair.join('–')).join(', ') +
+    '. Offsets start at zero in the normalized, extracted text and exclude the end position.');
+}
+
+function render(id, focus = false) {
+  const filter = get('filter').value;
+  const docs = queue.documents;
+  visible = docs.filter(doc => ({
+    all: true, open: doc.evidence && !recorded.has(doc.id), held: doc.evidence && !doc.evidence.signal,
+    issues: !doc.evidence, done: recorded.has(doc.id)
+  })[filter]);
+  current = visible.find(doc => doc.id === id) || visible[0];
+  text('batch', queue === demo ? 'Synthetic demo' : 'Batch ' + queue.batch.slice(0, 8));
+  const issues = docs.filter(doc => !doc.evidence).length;
+  text('progress', recorded.size + ' of ' + (docs.length - issues) + ' recorded · ' + issues +
+    (issues === 1 ? ' upload issue' : ' upload issues'));
+  get('export').disabled = !recorded.size && !dirty;
+  get('choice').replaceChildren();
+  get('documents').replaceChildren();
+  get('choice').disabled = !current;
+  for (const doc of visible) {
+    const done = recorded.has(doc.id);
+    const title = labels[doc.status][0];
+    get('choice').add(new Option(doc.id + (done ? ' ✓' : ''), doc.id, false, doc === current));
+    const button = document.createElement('button');
+    button.setAttribute('aria-label', [doc.id, doc.format, title, done ? 'recorded' : ''].join(' '));
+    if (doc === current) button.setAttribute('aria-current', 'true');
+    for (const [tag, value] of [['strong', doc.id], ['small', doc.format.toUpperCase()], ['small', title]]) {
+      const part = document.createElement(tag);
+      part.textContent = value;
+      button.append(part);
+    }
+    if (done) {
+      const tick = document.createElement('span');
+      tick.className = 'done';
+      tick.textContent = '✓';
+      button.append(tick);
+    }
+    button.addEventListener('click', () => render(doc.id, true));
+    get('documents').append(button);
+  }
+  show('empty', !current);
+  show('panel', current);
+  if (!current) return;
+  get('previous').disabled = current === visible[0];
+  get('next').disabled = current === visible[visible.length - 1];
+  displayEvidence(current);
+  const saved = recorded.get(current.id);
+  get('action').value = saved ? saved.action : '';
+  get('basis').value = saved ? saved.basis : '';
+  show('undo', saved);
+  text('record', saved ? 'Update and continue' : 'Record and continue');
+  text('decisionState', saved ? 'Recorded ' + new Date(saved.recorded_at).toLocaleString() :
+       'Choose an action after checking the original. Nothing is sent to the author.');
+  if (focus) {
+    get('title').focus({preventScroll: true});
+    const active = get('documents').querySelector('[aria-current]');
+    if (active.offsetHeight) get('documents').scrollTop = active.offsetTop - get('documents').firstChild.offsetTop;
+    get('title').scrollIntoView({block: 'nearest'});
+  }
+}
+
+get('choice').onchange = e => render(e.target.value);
+get('filter').onchange = () => render();
+get('previous').onclick = () => render(visible[visible.indexOf(current) - 1].id, true);
+get('next').onclick = () => render(visible[visible.indexOf(current) + 1].id, true);
+get('record').onclick = () => {
+  const action = get('action').value, basis = get('basis').value;
+  if (!action || !basis) {
+    text('decisionState', 'Select both a next step and a reason to record your decision.');
+    get(action ? 'basis' : 'action').focus();
+    return;
+  }
+  const id = current.id;
+  recorded.set(id, {id, action, basis, recorded_at: new Date().toISOString()});
+  markDirty(true);
+  const next = visible.indexOf(current) + 1;
+  const remaining = visible.slice(next).concat(visible.slice(0, next))
+    .find(doc => doc.evidence && !recorded.has(doc.id));
+  text('message', id + ' recorded in this tab.' + (remaining ? '' : ' No more decisions in this view.'));
+  render(remaining ? remaining.id : id, true);
+};
+get('undo').onclick = () => {
+  recorded.delete(current.id);
+  text('message', current.id + ' decision cleared.');
+  markDirty(true);
+  render(current.id, true);
+};
+
+function openLocal(button, input, restore) {
+  get(button).onclick = () => get(input).click();
+  get(input).onchange = async event => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      check(file.size <= 2000000);
+      const value = JSON.parse(await file.text());
+      const replacement = restore ? decisionsFor(queue, value) : validateQueue(value);
+      if ((dirty || recorded.size) && !window.confirm('Replace the current decisions? Export first to keep a copy.')) return;
+      if (restore) recorded = replacement;
+      else { queue = replacement; recorded = new Map(); }
+      get('filter').value = 'all';
+      markDirty(false);
+      render();
+      text('message', restore ? 'Restored ' + recorded.size +
+        (recorded.size === 1 ? ' decision.' : ' decisions.') : 'Queue opened locally.');
+    } catch {
+      text('message', restore ? 'Choose a valid decisions file from this batch. Your work is unchanged.'
+                              : 'Choose a valid .review.json queue under 2 MB. Your work is unchanged.');
+    }
+  };
+}
+openLocal('open', 'queueFile', false);
+openLocal('restore', 'decisionFile', true);
+get('export').onclick = () => {
+  const file = {schema: 'review-decisions-v1', batch: queue.batch, decisions: [...recorded.values()]};
+  const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], {type: 'application/json'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'decisions-' + queue.batch + '.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  markDirty(false);
+  text('message', 'Check your download. Reopen this queue and choose Restore decisions to continue.');
+};
+window.addEventListener('beforeunload', event => {
+  if (dirty) { event.preventDefault(); event.returnValue = ''; }
+});
+render();
+</script>
+</body>
+</html>

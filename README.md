@@ -23,6 +23,13 @@ AI detection. [Review pricing](https://sapling.ai/docs/api/pricing/) before usin
 [review detector billing](https://sapling.ai/api_settings?tool=detector&input=text&tab=billing#billing)
 before retrying.
 
+## Review documents offline
+
+[Open the document review sample](python/document_review/) to try a synthetic
+editorial queue in your browser. Inspect flagged passages, see when scores
+are withheld and export your own review decisions. A separate Python command
+validates your intake CSV offline. Only `--live` sends files for paid scoring.
+
 ## All examples
 
 For examples that call the API, [register](https://sapling.ai/user/register)
@@ -38,4 +45,5 @@ and get the appropriate key from [API settings](https://sapling.ai/api_settings)
 | [`javascript/angular-app/`](javascript/angular-app/) | Angular app with a Check AI button |
 | [`javascript/express-app/`](javascript/express-app/) | Express backend that proxies Sapling API calls so the API key stays private, with a React frontend and a Check AI button |
 | [`python/scripts/`](python/scripts/) | Python scripts using the `sapling-py` client, for grammar checking, AI detection and text analysis |
+| [`python/document_review/`](python/document_review/) | Check multiple files, resume interrupted uploads and review results in an offline browser |
 | [`dart/`](dart/) | Dart script that calls the HTTP API and applies edits to text |

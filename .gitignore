@@ -105,3 +105,9 @@ dist
 
 
 **.DS_Store
+
+# Python document review examples and local review state
+__pycache__/
+*.review.sqlite3*
+*.review.json
+decisions-*.json

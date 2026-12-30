@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font: 14px/1.45 system-ui, sans-serif; margin: 16px; color: #213632; }
+    form { margin-bottom: 16px; }
+    label, strong { font-weight: 600; }
+    input, button { font: inherit; border-radius: 4px; padding: 8px; }
+    input { border: 1px solid #7c8885; width: 100%; box-sizing: border-box; margin: 4px 0 12px; }
+    button { background: #116452; color: white; border: 0; padding-inline: 16px; cursor: pointer; }
+    button:disabled { background: #536360; cursor: default; }
+    article { border-top: 1px solid #cad6d3; padding: 12px 0; }
+    article p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .suggestion { color: #095442; background: #eaf6f1; padding: 8px; }
+  </style>
+</head>
+<body>
+  <p>Review the text below before sending it to Sapling. Each listed cell uses one API request
+    and may incur charges. This dialog leaves the sheet unchanged.</p>
+  <p id="status" role="status">Reading selection…</p>
+  <form hidden>
+    <label for="key">API key for this check</label>
+    <input type="password" id="key" autocomplete="off" required>
+    <button type="submit">Send to Sapling</button>
+  </form>
+  <section id="cells" aria-label="Selected text"></section>
+  <script>
+    const form = document.querySelector('form');
+    const field = document.querySelector('#key');
+    const message = document.querySelector('#status');
+    const cells = document.querySelector('#cells');
+    let preview;
+
+    function append(parent, tag, text) {
+      const element = document.createElement(tag);
+      element.textContent = text;
+      parent.appendChild(element);
+      return element;
+    }
+
+    function failed() {
+      message.textContent = 'Could not confirm the review. Check usage before trying again.';
+    }
+
+    google.script.run.withFailureHandler(failed).withSuccessHandler(data => {
+      if (data.error) {
+        message.textContent = data.error;
+        return;
+      }
+      preview = data;
+      message.textContent = data.range + ' · ' + data.cells.length + (data.cells.length === 1 ? ' text cell' : ' text cells');
+      for (const cell of data.cells) {
+        const row = append(cells, 'article', '');
+        append(row, 'strong', cell.address);
+        append(row, 'p', cell.text);
+      }
+      form.hidden = false;
+    }).getSelectionPreview();
+
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (form.hidden || !field.value.trim()) return;
+      const key = field.value.trim();
+      field.value = '';
+      form.hidden = true;
+      message.textContent = 'Checking…';
+      google.script.run.withFailureHandler(failed).withSuccessHandler(data => {
+        if (data.error) {
+          message.textContent = data.error;
+          return;
+        }
+        let complete = 0;
+        preview.cells.forEach((cell, index) => {
+          const result = data.results[index];
+          const row = cells.children[index];
+          if (!result) append(row, 'p', 'Not sent.');
+          else if (result.error) append(row, 'p', result.error);
+          else if (result.partial) append(row, 'p', 'Incomplete check. Review manually.');
+          else {
+            complete++;
+            if (result.suggestion === cell.text) append(row, 'p', 'No automatic changes.');
+            else {
+              append(row, 'strong', 'Suggested text');
+              append(row, 'p', result.suggestion || 'Remove all text.').className = 'suggestion';
+            }
+          }
+        });
+        message.textContent = complete + ' of ' + preview.cells.length + ' complete.';
+      }).reviewSelection(key, preview);
+    });
+  </script>
+</body>
+</html>

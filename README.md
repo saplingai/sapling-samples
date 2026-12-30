@@ -39,6 +39,7 @@ and get the appropriate key from [API settings](https://sapling.ai/api_settings)
 |--------|-------------|
 | [`html/`](html/) | Minimal HTML pages using the Sapling browser SDK, for grammar checking and AI detection |
 | [`editors/`](editors/) | Sapling SDK integrated with rich-text editors: CKEditor, Froala, Lexical, Quill, TinyMCE and Tiptap |
+| [Google Sheets](google-sheets/) | Preview selected cells and review grammar suggestions without changing the sheet. |
 | [VS Code](editors/vscode/) | Review selected text, see explanations, choose synonyms and save dictionary entries. Includes an offline example. |
 | [`javascript/script/`](javascript/script/) | Node.js scripts using `@saplingai/sapling-js` for grammar checking and AI detection (ES module and CommonJS) |
 | [`javascript/react-app/`](javascript/react-app/) | React app built with Vite, with a Check AI button |

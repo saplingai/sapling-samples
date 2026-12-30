@@ -7,6 +7,7 @@ import sys
 from uuid import UUID
 
 from check_documents import MODEL, Stopped, private_api, summarize, write_queue
+from review_plan import load_job
 
 ENDPOINT = 'https://api.sapling.ai/api/v1/aidetect/bulk'
 PAGE_SIZE = 100
@@ -28,9 +29,12 @@ def metadata(data, bulk_id):
     return data.get('status'), total, version
 
 
-def read_job(get, bulk_id, expected):
+def read_job(get, bulk_id, expected, planned=None):
     job = get()
     status, total, pin = metadata(job, bulk_id)
+    if planned and (total != len(planned.ids) or type(job.get('total_chars')) is not int
+                    or job['total_chars'] != planned.total_chars):
+        raise Stopped('The job size does not match the selected plan entry. No queue was written.')
     if status in ('queued', 'running'):
         raise Stopped('This job is still processing. Run this reader again when it finishes.')
     succeeded, failed, pending = (job.get(k) for k in ('succeeded', 'failed', 'pending'))
@@ -52,6 +56,8 @@ def read_job(get, bulk_id, expected):
         require(isinstance(items, list) and len(items) == min(PAGE_SIZE, total - offset))
         for index, item in enumerate(items, offset):
             require(isinstance(item, dict) and type(item.get('index')) is int and item['index'] == index)
+            if planned and item.get('id') != planned.ids[index]:
+                raise Stopped('Item IDs do not match the selected job in order. No queue was written.')
             result = item.get('result')
             if item.get('status') == 'failed':
                 require(result is None)
@@ -75,6 +81,8 @@ def main(argv):
     parser.add_argument('bulk_id', help='UUID of an existing detector job')
     parser.add_argument('--output', required=True, type=Path, help='new *.review.json file')
     parser.add_argument('--expected-version', help='require the same model on every successful row')
+    parser.add_argument('--plan', type=Path, help='private manifest.json from sapling bulk-detect plan')
+    parser.add_argument('--job-number', help='one-based job number in --plan, requires an ID per row')
     args = parser.parse_args(argv)
     try:
         if str(UUID(args.bulk_id)) != args.bulk_id:
@@ -87,6 +95,9 @@ def main(argv):
     if (not output.name.endswith('.review.json') or output.exists() or output.is_symlink()
             or output.with_suffix('.sqlite3').exists() or not output.parent.is_dir()):
         raise Stopped('Choose a new *.review.json path in a private local directory.')
+    if (args.plan is None) != (args.job_number is None):
+        raise Stopped('Provide --plan and --job-number together.')
+    planned = load_job(args.plan, args.job_number) if args.plan else None
 
     requests, authorize = private_api()
     url = ENDPOINT + '/' + args.bulk_id
@@ -102,10 +113,10 @@ def main(argv):
         except (requests.RequestException, ValueError, RecursionError):
             raise Stopped('Could not read the job. No queue was written.') from None
 
-    documents, failures = read_job(get, args.bulk_id, args.expected_version)
+    documents, failures = read_job(get, args.bulk_id, args.expected_version, planned)
     # Stable across downloads of the same job. The exported batch label omits its UUID.
     batch = hashlib.sha256(('review-bulk-v1:' + args.bulk_id).encode('ascii')).hexdigest()[:24]
-    write_queue(output, batch, documents)
+    write_queue(output, batch, documents, plan=planned.position if planned else None)
     print(f'Queue ready. {len(documents)} text rows, {failures} failed.')
 
 

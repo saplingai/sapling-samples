@@ -136,6 +136,66 @@ class WorkbenchTests(unittest.TestCase):
         p.wait_for_selector('text=Choose a valid .review.json')
         self.assertEqual(p.inner_text('#identifier'), 'D1000')
 
+    def test_planned_rows_survive_failed_items_and_decision_restore(self):
+        p = self.page
+        queue = queue_file()
+        queue['plan'] = dict(job_number=2, start_index=166)
+        first, failed = queue['documents']
+        first.update(format='text')
+        first['evidence']['source'] = None
+        failed.update(format='text', status='failed')
+        queue['documents'].append(dict(first, id='D0003'))
+        for width in (1280, 320):
+            p.set_viewport_size({'width': width, 'height': 900})
+            p.reload()
+            self.load(queue)
+            p.wait_for_selector('text=Queue opened locally.')
+            self.assertEqual(p.inner_text('#format'), 'Job 2 · index 0 · original row 167')
+            self.assertEqual(p.inner_text('#coverage'), '167')
+            self.assertFalse(p.evaluate('document.documentElement.scrollWidth > innerWidth'))
+            p.select_option('#filter', 'issues')
+            self.assertIn('index 1 · original row 168', p.inner_text('#format'))
+            self.assertFalse(p.is_visible('#human'))
+            p.select_option('#filter', 'open')
+            p.click('#next')
+            self.assertIn('original row 169', p.inner_text('#format'))
+            p.select_option('#action', 'context')
+            p.select_option('#basis', 'sources')
+            p.click('#record')
+            with p.expect_download() as download:
+                p.click('#export')
+            file = json.loads(download.value.path().read_text())
+            decision, = file['decisions']
+            self.assertEqual(file['plan'], queue['plan'])
+            self.assertEqual((decision['id'], decision['original_row']), ('D0003', 169))
+            p.reload()
+            self.load(queue)
+            p.wait_for_selector('text=Queue opened locally.')
+            self.load(file, '#decisionFile')
+            p.wait_for_selector('text=Restored 1 decision.')
+            p.select_option('#filter', 'done')
+            self.assertIn('index 2 · original row 169', p.inner_text('#format'))
+            self.assertEqual(p.input_value('#basis'), 'sources')
+
+        for invalid in [dict(file, plan=dict(job_number=3, start_index=166)),
+                        dict(file, plan=dict(job_number=2, start_index=165)),
+                        dict(file, decisions=[dict(decision, original_row=168)]),
+                        {k: v for k, v in file.items() if k != 'plan'}]:
+            p.reload()
+            self.load(queue)
+            p.wait_for_selector('text=Queue opened locally.')
+            self.load(invalid, '#decisionFile')
+            p.wait_for_selector('text=Choose a valid decisions file')
+            self.assertTrue(p.is_disabled('#export'))
+        for invalid in [dict(queue_file(), plan=queue['plan']),
+                        dict(queue, plan=dict(job_number=1, start_index=166)),
+                        dict(queue, plan=dict(queue['plan'], private='PRIVATE'))]:
+            p.reload()
+            self.load(invalid)
+            p.wait_for_selector('text=Choose a valid .review.json')
+            self.assertIn('Synthetic', p.inner_text('#batch'))
+            self.assertNotIn('PRIVATE', p.inner_text('body'))
+
 
 if __name__ == '__main__':
     unittest.main()

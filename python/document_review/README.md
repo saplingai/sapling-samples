@@ -46,8 +46,8 @@ writing anything. A successful export can contain failed rows, even if
 all rows failed. Keep the count in the command output with the queue.
 
 1. Open the latest **review.html**, choose **Open queue** and select the JSON.
-2. Match `D0001` to the first submitted item (index 0). For up to 1,000 items,
-   each ID is the original index plus one, padded to four digits. **Failed rows**
+2. Match `D0001` to the first item in this job (index 0). For up to 1,000 items,
+   each local ID is the job index plus one, padded to four digits. **Failed rows**
    keeps the gaps visible. Filtering never renumbers later items.
 3. Export decisions as usual. Downloading the same job again to a new filename
    preserves the batch label, so those decisions can be restored. The label is
@@ -57,6 +57,41 @@ all rows failed. Keep the count in the command output with the queue.
 Bulk text may be absent from the API response. The reader does not require it,
 calculate extraction coverage or create a file-upload ledger. The original
 job's retention and expiry rules still apply. Protect local downloads separately.
+
+### Match a job to the original JSONL
+
+If you split the input with `sapling bulk-detect plan` in `sapling-py` 4.20+,
+keep the original file, saved plan and job receipts together. Use a unique,
+opaque `id` for every row across the full input. Keep all files unchanged.
+From the same server, set `BULK_ID` to the receipt for job 2 and run
+
+```sh
+python3 python/document_review/review_bulk.py "$BULK_ID" \
+  --plan ./intake/manifest.json --job-number 2 \
+  --output /path/to/articles-2.review.json
+```
+
+Job numbers start at 1. The two flags go together. Before any GET, the reader
+checks the manifest's filenames, offsets and totals, then reads only the selected
+job file (`job-000002.jsonl`). It checks unique, nonblank IDs within that job.
+The planner checks duplicates across jobs. Use ordinary files on POSIX without
+symlinks or `..` in the path. This sample accepts up to 10,000 jobs, a 4 MB
+manifest and an 8 MB job file.
+
+The reader matches the item count, combined Unicode character count and every
+returned ID in order, including failures. These checks cannot verify text identity.
+If a check fails, compare the saved receipt and original files before continuing.
+The single-job command without these flags only verifies positions within the job.
+
+For example, when job 1 held 166 rows, job 2 starts at zero-based index 166.
+In job 2, `D0001` has index 0 and maps to **original row 167** in the full JSONL.
+The queue and decisions include a `plan` object with only `job_number` and
+`start_index`. Each recorded decision adds its one-based `original_row` equal
+to `start_index + index + 1`. Restoring requires the same batch and positions.
+The browser never needs the manifest, source files, submitted IDs or retry keys.
+
+[View the second job](screenshots/planned-review.png) or
+[a failed row on mobile](screenshots/planned-failure-mobile.png) with synthetic data.
 
 ## Prepare a real intake offline
 
@@ -151,8 +186,9 @@ truncation, extraction can miss images, slides or other content.
   incomplete results, truncation and unknown file coverage withhold the signal.
   A detector can make mistakes. Use original sources and revision history.
   Never use the output alone to determine authorship or take adverse action.
-- **Export decisions** writes only the schema, batch ID and recorded rows
-  with `id`, `action`, `basis` and `recorded_at` (UTC). Join on batch and ID.
+- **Export decisions** writes the schema, batch ID and recorded rows with
+  `id`, `action`, `basis` and `recorded_at` (UTC). Planned jobs also include
+  the position fields above. Join on batch and local ID.
   This page does not contact authors, publish decisions or upload files.
 
 The uploader's [zero-retention option](https://sapling.ai/docs/api/detector/#data-retention)
@@ -170,6 +206,7 @@ cd python/document_review
 python3 -m unittest -v
 ```
 
-The Python tests use Requests with an offline HTTP adapter. For the optional
+The Python tests use Requests with an offline HTTP adapter. Install
+`sapling-py>=4.20` to run the optional planner integration test. For the
 browser tests, install `playwright` and its Chromium browser first. Set
 `CHROME_PATH` to use an existing Chromium executable.

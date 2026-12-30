@@ -286,11 +286,18 @@ function validateEvidence({format, status, evidence}) {
   }
 }
 function validateQueue(queue) {
-  shape(queue, ['schema', 'batch', 'documents']);
+  const planned = 'plan' in queue;
+  shape(queue, planned ? ['schema', 'batch', 'documents', 'plan'] : ['schema', 'batch', 'documents']);
   check(queue.schema === 'review-queue-v1' && (queue === demo || matches(queue.batch, /^[a-f0-9]{24}$/)));
   check(Array.isArray(queue.documents) && queue.documents.length > 0);
   const bulk = queue.documents[0].format === 'text';
   check(queue.documents.length <= (bulk ? 1000 : 500));
+  if (planned) {
+    shape(queue.plan, ['job_number', 'start_index']);
+    const {job_number, start_index} = queue.plan;
+    check(bulk && amount(job_number, 10000) && job_number >= 1);
+    check(amount(start_index, (job_number - 1) * 1000) && start_index >= job_number - 1);
+  }
   const ids = new Set();
   for (const [index, row] of queue.documents.entries()) {
     shape(row, ['id', 'format', 'status', 'evidence']);
@@ -302,15 +309,21 @@ function validateQueue(queue) {
   }
   return queue;
 }
+const originalRow = (plan, id) => plan.start_index + Number(id.slice(1));
 function decisionsFor(queue, file) {
-  shape(file, ['schema', 'batch', 'decisions']);
+  shape(file, queue.plan ? ['schema', 'batch', 'decisions', 'plan'] : ['schema', 'batch', 'decisions']);
   check(file.schema === 'review-decisions-v1' && file.batch === queue.batch);
+  if (queue.plan) {
+    shape(file.plan, ['job_number', 'start_index']);
+    check(file.plan.job_number === queue.plan.job_number && file.plan.start_index === queue.plan.start_index);
+  }
   check(Array.isArray(file.decisions) && file.decisions.length <= queue.documents.length);
   const recorded = new Map();
   const eligible = queue.documents.filter(row => row.evidence).map(row => row.id);
   for (const item of file.decisions) {
-    shape(item, ['id', 'action', 'basis', 'recorded_at']);
+    shape(item, ['id', 'action', 'basis', 'recorded_at', ...(queue.plan ? ['original_row'] : [])]);
     check(eligible.includes(item.id) && !recorded.has(item.id));
+    if (queue.plan) check(item.original_row === originalRow(queue.plan, item.id));
     check(['reviewed', 'context', 'second_reader'].includes(item.action));
     check(['drafts', 'sources', 'language', 'extraction', 'insufficient'].includes(item.basis));
     check(typeof item.recorded_at === 'string' && new Date(item.recorded_at).toISOString() === item.recorded_at);
@@ -340,7 +353,8 @@ function displayEvidence(row) {
   const index = Number(row.id.slice(1)) - 1;
   const [heading, advice] = labels[row.status];
   text('identifier', row.id);
-  text('format', bulk ? 'Text · index ' + index : row.format.toUpperCase());
+  text('format', queue.plan ? 'Job ' + queue.plan.job_number + ' · index ' + index +
+    ' · original row ' + originalRow(queue.plan, row.id) : bulk ? 'Text · index ' + index : row.format.toUpperCase());
   text('status', heading);
   text('advice', advice);
   show('evidence', data);
@@ -351,8 +365,8 @@ function displayEvidence(row) {
     language_supported === false ? 'unsupported' : 'support unknown';
   text('language', (language || 'Unknown') + ' · ' + languageNote);
   text('model', version || 'Unknown');
-  text('coverageTitle', bulk ? 'Input position' : 'Characters scored');
-  text('coverage', bulk ? 'Row ' + (index + 1) :
+  text('coverageTitle', queue.plan ? 'Original JSONL row' : bulk ? 'Input position' : 'Characters scored');
+  text('coverage', queue.plan ? originalRow(queue.plan, row.id) : bulk ? 'Row ' + (index + 1) :
     source ? source.characters.toLocaleString() + (source.truncated ? ' · prefix' : '') : 'Unknown');
   const limitation = {
     pdf: 'Scanned pages and images may be missing.',
@@ -394,7 +408,8 @@ function render(id, focus = false) {
   const filter = get('filter').value;
   const docs = queue.documents;
   const bulk = docs[0].format === 'text';
-  text('match', bulk ? 'Match the zero-based index to your original submission order.' :
+  text('match', queue.plan ? 'IDs and indexes restart in each job. Find the original row in the full JSONL file.' :
+    bulk ? 'Match the zero-based index to your original submission order.' :
     'Match each ID to its original in your intake CSV.');
   text('issueFilter', bulk ? 'Failed rows' : 'Upload issues');
   visible = docs.filter(doc => ({
@@ -416,9 +431,10 @@ function render(id, focus = false) {
     const title = labels[doc.status][0];
     get('choice').add(new Option(doc.id + (done ? ' ✓' : ''), doc.id, false, doc === current));
     const button = document.createElement('button');
-    button.setAttribute('aria-label', [doc.id, doc.format, title, done ? 'recorded' : ''].join(' '));
+    const label = queue.plan ? 'Row ' + originalRow(queue.plan, doc.id) : doc.format.toUpperCase();
+    button.setAttribute('aria-label', [doc.id, label, title, done ? 'recorded' : ''].join(' '));
     if (doc === current) button.setAttribute('aria-current', 'true');
-    for (const [tag, value] of [['strong', doc.id], ['small', doc.format.toUpperCase()], ['small', title]]) {
+    for (const [tag, value] of [['strong', doc.id], ['small', label], ['small', title]]) {
       const part = document.createElement(tag);
       part.textContent = value;
       button.append(part);
@@ -465,7 +481,9 @@ get('record').onclick = () => {
     return;
   }
   const id = current.id;
-  recorded.set(id, {id, action, basis, recorded_at: new Date().toISOString()});
+  const decision = {id, action, basis, recorded_at: new Date().toISOString()};
+  if (queue.plan) decision.original_row = originalRow(queue.plan, id);
+  recorded.set(id, decision);
   markDirty(true);
   const next = visible.indexOf(current) + 1;
   const remaining = visible.slice(next).concat(visible.slice(0, next))
@@ -508,6 +526,7 @@ openLocal('open', 'queueFile', false);
 openLocal('restore', 'decisionFile', true);
 get('export').onclick = () => {
   const file = {schema: 'review-decisions-v1', batch: queue.batch, decisions: [...recorded.values()]};
+  if (queue.plan) file.plan = queue.plan;
   const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], {type: 'application/json'}));
   const link = document.createElement('a');
   link.href = url;

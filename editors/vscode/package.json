@@ -1,0 +1,30 @@
+{
+  "name": "sapling-selection-review",
+  "displayName": "Sapling Selection Review",
+  "description": "Check selected prose with Sapling and review individual corrections.",
+  "version": "0.1.0",
+  "private": true,
+  "publisher": "sapling-samples",
+  "engines": { "vscode": "^1.95.0" },
+  "main": "./extension.js",
+  "extensionKind": ["ui"],
+  "capabilities": { "untrustedWorkspaces": { "supported": false } },
+  "scripts": { "test": "node --test review.test.js commands.test.js" },
+  "contributes": {
+    "commands": [
+      { "command": "saplingReview.demo", "title": "Sapling: Try Offline Review" },
+      { "command": "saplingReview.setKey", "title": "Sapling: Set API Key" },
+      { "command": "saplingReview.clearKey", "title": "Sapling: Forget API Key" },
+      { "command": "saplingReview.check", "title": "Sapling: Check Selected Text" },
+      { "command": "saplingReview.synonyms", "title": "Sapling: Find Synonyms" },
+      { "command": "saplingReview.dictionary", "title": "Sapling: Add Selection to Dictionary" }
+    ],
+    "menus": {
+      "editor/context": [
+        { "command": "saplingReview.check", "when": "editorHasSelection", "group": "sapling@1" },
+        { "command": "saplingReview.synonyms", "when": "editorHasSelection && !editorReadonly", "group": "sapling@2" },
+        { "command": "saplingReview.dictionary", "when": "editorHasSelection", "group": "sapling@3" }
+      ]
+    }
+  }
+}

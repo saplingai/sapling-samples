@@ -15,6 +15,11 @@ import requests
 import review_bulk as reader
 from check_documents import Stopped
 
+try:
+    from sapling import _bulk_plan, cli
+except ImportError:
+    cli = None
+
 
 JOB = '86a804c7-14d2-4433-8a87-19aa38e86953'
 PIN = '20261210'
@@ -49,7 +54,7 @@ def reply(message, status=200):
     return response
 
 
-class BulkReviewTests(unittest.TestCase):
+class ReaderCase(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -78,6 +83,8 @@ class BulkReviewTests(unittest.TestCase):
         self.assertNotIn(SECRET, str(caught.exception))
         self.assertFalse(self.output.exists())
 
+
+class BulkReviewTests(ReaderCase):
     def test_private_get_only_keeps_positions_across_ten_pages(self):
         rows = [dict(GOOD, text=SECRET, sentence_scores=[{'sentence': SECRET}])] * 1000
         rows[99] = rows[999] = None
@@ -171,6 +178,127 @@ class BulkReviewTests(unittest.TestCase):
             self.read([])
         self.send.assert_not_called()
         self.assertEqual(self.output.read_text(), SECRET)
+
+
+@unittest.skipUnless(os.name == 'posix', 'saved plans require POSIX')
+class PlannedReviewTests(ReaderCase):
+    def prepare(self):
+        folder = self.output.parent / SECRET
+        folder.mkdir()
+        self.manifest = folder / 'manifest.json'
+        self.job = folder / 'job-000002.jsonl'
+        self.args = ['--plan', str(self.manifest), '--job-number', '2']
+        self.rows = [{'id': SECRET + str(i), 'text': SECRET + '\u2028\n😊'} for i in range(2)]
+        chars = sum(len(row['text']) for row in self.rows)
+        self.payload = dict(total_items=7, total_chars=1_000_000 + chars, total_jobs=2, jobs=[
+            dict(file='job-000001.jsonl', start_index=0, total_items=5, total_chars=1_000_000,
+                 idempotency_key=str(uuid4())),
+            dict(file=self.job.name, start_index=5, total_items=2, total_chars=chars,
+                 idempotency_key=str(uuid4()))])
+        self.manifest.write_text(json.dumps(self.payload))
+        self.job.write_text(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in self.rows),
+                            encoding='utf-8')
+        pages = responses([GOOD, None])
+        pages[0]['total_chars'] = chars
+        for item, row in zip(pages[1]['items'], self.rows):
+            item['id'] = row['id']
+        return pages
+
+    def test_match_job_and_failed_row_before_publishing(self):
+        pages = self.prepare()
+        for changes in ({'total_chars': True}, {'total_chars': 2}, {'total_items': 1}):
+            self.reject([dict(pages[0], **changes)], *self.args)
+        self.reject([{k: v for k, v in pages[0].items() if k != 'total_chars'}], *self.args)
+        failed = pages[1]['items'][1]
+        del failed['id']
+        self.reject(pages, *self.args)
+        failed['id'] = self.rows[0]['id']
+        self.reject(pages, *self.args)
+        failed['id'] = self.rows[1]['id']
+        queue = self.read(pages, *self.args)
+        self.assertEqual(queue['plan'], dict(job_number=2, start_index=5))
+        self.assertEqual(queue['documents'][1]['status'], 'failed')
+        for job in self.payload['jobs']:
+            self.assertNotIn(job['idempotency_key'], json.dumps(queue))
+
+    def test_invalid_arguments_or_manifest_stop_before_get(self):
+        self.prepare()
+        for args in (self.args[:2], self.args[2:], *[self.args[:-1] + [number]
+                     for number in ('0', '02', '-2', '3', SECRET)]):
+            self.reject([], *args)
+        first, second = self.payload['jobs']
+        for target, key, value in [
+            (self.payload, 'total_jobs', 1), (self.payload, 'total_items', 6),
+            (self.payload, 'total_chars', 3), (first, 'start_index', False),
+            (first, 'total_chars', 1_000_001), (second, 'start_index', 4),
+            (first, 'file', '../job-000001.jsonl'), (second, 'file', '/job-000002.jsonl'),
+            (second, 'idempotency_key', first['idempotency_key']), (second, 'total_items', True),
+        ]:
+            with patch.dict(target, {key: value}):
+                self.manifest.write_text(json.dumps(self.payload))
+                self.reject([], *self.args)
+        self.send.assert_not_called()
+
+    def test_require_unique_ids_and_valid_original_text_sizes_before_get(self):
+        self.prepare()
+        one, two = self.rows
+        for row in [one, {'text': two['text']}, dict(two, id=' '), dict(two, id=SECRET * 30),
+                    dict(two, text=two['text'] + '!'), dict(two, text='\0' + two['text'][1:]),
+                    dict(two, text='\ud800' + two['text'][1:]), dict(two, extra=SECRET)]:
+            self.job.write_text(json.dumps(one) + '\n' + json.dumps(row) + '\n')
+            self.reject([], *self.args)
+        self.job.write_text(json.dumps(one) + '\n{"id":"extra",' + json.dumps(two)[1:])
+        self.reject([], *self.args)
+        self.send.assert_not_called()
+
+    def test_refuse_traversal_symlinks_pipes_and_oversize_files_before_get(self):
+        self.prepare()
+        link = self.output.parent / 'link'
+        link.symlink_to(self.manifest.parent)
+        for path in (link / 'manifest.json', self.manifest.parent / '..' / SECRET / 'manifest.json'):
+            self.reject([], '--plan', str(path), '--job-number', '2')
+        for path, limit in [(self.job, 8_000_000), (self.manifest, 4_000_000)]:
+            original = path.rename(path.with_suffix('.saved'))
+            path.symlink_to(original)
+            self.reject([], *self.args)
+            path.unlink()
+            os.mkfifo(path)
+            self.reject([], *self.args)
+            path.unlink()
+            with path.open('wb') as stream:
+                stream.truncate(limit + 1)
+            self.reject([], *self.args)
+            original.replace(path)
+        self.send.assert_not_called()
+
+    @unittest.skipIf(cli is None, 'install sapling-py 4.20+ for the offline planner check')
+    def test_cli_plan_disambiguates_equal_size_jobs_and_two_result_pages(self):
+        root = self.output.parent
+        source, directory = root / 'docs.jsonl', root / 'intake'
+        with source.open('w') as stream:
+            for i in range(1000):
+                stream.write(json.dumps(dict(id=SECRET + str(i), text='x' * 6000)) + '\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = cli.main(['bulk-detect', 'plan', str(source), '--output-dir', str(directory)])
+        self.assertEqual(code, 0)
+        self.send.assert_not_called()
+        args = ['--plan', str(directory / 'manifest.json'), '--job-number', '2']
+        rows = [GOOD] * 166
+        rows[100] = None
+        pages = responses(rows, pinned=True)
+        pages[0]['total_chars'] = 996_000
+        for page in pages[1:]:
+            for item in page['items']:
+                item['id'] = SECRET + str(item['index'] + 166)
+        self.reject(pages, *args[:-1], '1')
+        a, b = pages[1]['items'][0], pages[2]['items'][0]
+        a['id'], b['id'] = b['id'], a['id']
+        self.reject(pages, *args)
+        a['id'], b['id'] = b['id'], a['id']
+        queue = self.read(pages, *args, '--expected-version', PIN)
+        self.assertEqual(queue['plan'], dict(job_number=2, start_index=166))
+        self.assertEqual(queue['documents'][100]['status'], 'failed')
+        self.assertEqual([c.args[0].method for c in self.send.call_args_list], ['GET'] * 3)
 
 
 if __name__ == '__main__':

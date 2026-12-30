@@ -30,7 +30,8 @@ editorial queue in your browser. Inspect flagged passages, see when scores
 are withheld and export your own review decisions. A separate Python command
 validates your intake CSV offline. Only `--live` sends files for paid scoring.
 Already have a finished text job? [Read it into the review queue](python/document_review/#review-a-finished-bulk-text-job)
-without submitting the text again.
+without submitting the text again. For [jobs from a saved plan](python/document_review/#match-a-job-to-the-original-jsonl),
+check the returned IDs and retain the original row numbers across jobs.
 
 ## All examples
 

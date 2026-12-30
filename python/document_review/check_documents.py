@@ -223,9 +223,11 @@ def prepare(db, documents, new_batch):
             raise Stopped('The intake changed. Restore the original rows and files to resume.')
 
 
-def write_queue(destination, batch, documents, *, replace=False):
+def write_queue(destination, batch, documents, *, replace=False, plan=None):
     """Publish the complete queue at once. Only a file ledger updates its own queue."""
     queue = {'schema': 'review-queue-v1', 'batch': batch, 'documents': documents}
+    if plan is not None:
+        queue['plan'] = plan
     stream = tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=destination.parent, delete=False)
     try:
         with stream:
